@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>bloom</title>
+<meta name="description" content="A 3D rose drawn out of text that grows, blooms and blows away.">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; cursor: pointer; }
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: 14px; text-align: center;
+    font: 12px ui-monospace, Menlo, Consolas, monospace; color: #6b4a58;
+    transition: opacity 1s; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">tap to pause &middot; add ?text=your+words to the address to change the letters</div>
+<script>
+(() => {
+  "use strict";
+
+  // ---------- settings ----------
+  const params = new URLSearchParams(location.search);
+  const TEXT = (params.get("text") || "bloom");
+  const SPEED = Math.max(0.05, parseFloat(params.get("speed")) || 1);
+
+  // ---------- timeline (seconds) ----------
+  const T_GROW0 = 0.8, T_GROW1 = 3.4, T_DISP = 8.2, DISP_LEN = 3.4;
+  const T_CONV1 = T_DISP + DISP_LEN + 1.3;
+  const T_SHRINK1 = T_CONV1 + 1.1;
+  const T_DOTEND = T_SHRINK1 + 0.9;
+  const LOOP = T_DOTEND + 0.5;
+  const CLUSTER_X = 0.30;
+
+  // ---------- build the rose point cloud ----------
+  function rose(t, x, out) {
+    const p = Math.PI / 2 * Math.exp(-t / (8 * Math.PI));
+    const change = Math.sin(15 * t) / 150;
+    const a = 3.6 * t;
+    const m = a - 2 * Math.PI * Math.floor(a / (2 * Math.PI));
+    const u = 1 - Math.pow(1 - m / Math.PI, 4) / 2 + change;
+    const k = x * x - x;
+    const y = 2 * k * k * Math.sin(p);
+    const r = u * (x * Math.sin(p) + y * Math.cos(p));
+    out[0] = r * Math.cos(t);
+    out[1] = r * Math.sin(t);
+    out[2] = u * (x * Math.cos(p) - y * Math.sin(p));
+    out[3] = 1 - Math.pow(1 - m / Math.PI, 4);   // 0 = crease between petals, 1 = middle of petal
+  }
+
+  // simple seeded random so every visit looks the same
+  let seed = 7;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+  const small = Math.min(innerWidth, innerHeight) < 600;
+  const NT = small ? 1600 : 2200, NR = small ? 40 : 56;
+  const N = NT * NR;
+  const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
+  const nx = new Float32Array(N), ny = new Float32Array(N), nz = new Float32Array(N);
+  const pEdge = new Float32Array(N), pInner = new Float32Array(N), pFold = new Float32Array(N);
+  const r1 = new Float32Array(N), r2 = new Float32Array(N), r3 = new Float32Array(N), r4 = new Float32Array(N);
+  const dx = new Float32Array(N), dy = new Float32Array(N), dz = new Float32Array(N);
+
+  (function build() {
+    const t0 = 4 * Math.PI, t1 = 24 * Math.PI;
+    const P = [0, 0, 0, 0], A = [0, 0, 0, 0], B = [0, 0, 0, 0];
+    let i = 0;
+    for (let a = 0; a < NT; a++) {
+      const t = t0 + (t1 - t0) * a / (NT - 1);
+      for (let b = 0; b < NR; b++) {
+        const x = b / (NR - 1);
+        rose(t, x, P);
+        rose(t + 0.002, x, A);
+        rose(t, x + (x < 0.99 ? 0.002 : -0.002), B);
+        const ax = A[0] - P[0], ay = A[1] - P[1], az = A[2] - P[2];
+        const bx = B[0] - P[0], by = B[1] - P[1], bz = B[2] - P[2];
+        let cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+        let len = Math.hypot(cx, cy, cz);
+        if (len < 1e-12) { cx = 0; cy = 0; cz = 1; len = 1; }
+        px[i] = P[0]; py[i] = P[1]; pz[i] = P[2];
+        nx[i] = cx / len; ny[i] = cy / len; nz[i] = cz / len;
+        pEdge[i] = x; pInner[i] = (t - t0) / (t1 - t0); pFold[i] = P[3];
+        r1[i] = rand(); r2[i] = rand(); r3[i] = rand(); r4[i] = rand();
+        let sx, sy, sz;
+        do { sx = rand() * 2 - 1; sy = rand() * 2 - 1; sz = rand() * 2 - 1; }
+        while (sx * sx + sy * sy + sz * sz > 1);
+        dx[i] = sx; dy[i] = sy; dz[i] = sz;
+        i++;
+      }
+    }
+    // center and scale to radius ~1
+    let minZ = Infinity, maxZ = -Infinity, maxR = 0;
+    for (i = 0; i < N; i++) {
+      if (pz[i] < minZ) minZ = pz[i];
+      if (pz[i] > maxZ) maxZ = pz[i];
+      const rr = Math.hypot(px[i], py[i]);
+      if (rr > maxR) maxR = rr;
+    }
+    const midZ = (minZ + maxZ) / 2, sc = 1 / Math.max(maxR, (maxZ - minZ) / 2);
+    for (i = 0; i < N; i++) { px[i] *= sc; py[i] *= sc; pz[i] = (pz[i] - midZ) * sc; }
+  })();
+
+  // ---------- helpers ----------
+  const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const smooth = v => { v = clamp01(v); return v * v * (3 - 2 * v); };
+  const easeOutCubic = v => { v = clamp01(v); const w = 1 - v; return 1 - w * w * w; };
+  const easeInOutCubic = v => { v = clamp01(v); return v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2; };
+  const easeOutBack = v => { v = clamp01(v); const c1 = 1.4, c3 = c1 + 1; return 1 + c3 * Math.pow(v - 1, 3) + c1 * Math.pow(v - 1, 2); };
+  const rgb = (r, g, b) => {
+    r = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+    g = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+    b = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+    return (r << 16) | (g << 8) | b;
+  };
+
+  // ---------- canvas + character grid ----------
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  let W = 0, H = 0, cw = 0, lh = 0, fontPx = 0, dpr = 1, aspect = 2;
+  let zbuf, cbuf, chbuf, tmp;
+  const FONT = "ui-monospace, Menlo, Consolas, 'Courier New', monospace";
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vw = innerWidth, vh = innerHeight;
+    fontPx = Math.max(6, Math.min(12, Math.min(vw / 150, vh / 55)));
+    ctx.font = `${fontPx}px ${FONT}`;
+    cw = ctx.measureText("M").width;
+    lh = fontPx * 1.15;
+    aspect = lh / cw;
+    W = Math.max(10, Math.floor(vw / cw));
+    H = Math.max(5, Math.floor(vh / lh));
+    canvas.width = Math.round(vw * dpr);
+    canvas.height = Math.round(vh * dpr);
+    zbuf = new Float32Array(W * H);
+    cbuf = new Int32Array(W * H);
+    chbuf = new Uint16Array(W * H);
+    tmp = new Int32Array(W * H);
+  }
+  addEventListener("resize", resize);
+  resize();
+
+  const textCodes = Array.from(TEXT).map(c => c.codePointAt(0));
+  const STAR = 42, DOT = 46, SPACE = 32;
+
+  function plot(sx, sy, depth, color, ch) {
+    if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
+    const idx = sy * W + sx;
+    if (depth >= zbuf[idx]) return;
+    zbuf[idx] = depth; cbuf[idx] = color; chbuf[idx] = ch;
+  }
+
+  function textChar(sx, sy) {
+    const n = textCodes.length;
+    let k = (sx + sy * 5) % n;
+    if (k < 0) k += n;
+    return textCodes[k];
+  }
+
+  function drawDot(cx, cy, kx, ky, bright, gold, t) {
+    const pulse = 0.75 + 0.25 * Math.sin(t * 9);
+    const b = clamp01(bright) * pulse;
+    const col = rgb(255 * b, (150 + 90 * gold) * b, (200 - 140 * gold) * b);
+    plot(Math.round(W / 2 + cx * kx), Math.round(H / 2 - cy * ky), 0, col, b > 0.6 ? STAR : DOT);
+  }
+
+  // ---------- render one frame into the buffers ----------
+  function renderFrame(t) {
+    zbuf.fill(Infinity);
+    cbuf.fill(-1);
+
+    let ky = H * 0.50, kx = ky * aspect;
+    if (kx * 1.15 > W / 2) { kx = W / 2 / 1.15; ky = kx / aspect; }
+    const F = 4.0;
+
+    if (t < T_GROW0) { drawDot(0, 0, kx, ky, t / T_GROW0, 0, t); return; }
+    if (t >= T_SHRINK1) {
+      if (t < T_DOTEND) drawDot(CLUSTER_X, 0, kx, ky, 1 - (t - T_SHRINK1) / (T_DOTEND - T_SHRINK1), 1, t);
+      return;
+    }
+
+    const gp = (t - T_GROW0) / (T_GROW1 - T_GROW0);
+    const scale = Math.max(0.02, easeOutBack(gp)) * (1 + 0.015 * Math.sin(t * 2));
+    const spinT = Math.min(t, T_DISP);
+    const ang = 0.55 * spinT - 2.4 * (1 - easeOutCubic(gp)) + 0.6;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const tilt = 0.80, ce = Math.cos(tilt), se = Math.sin(tilt);
+
+    let lx = -0.55, ly = 0.65, lz = -0.55;
+    const ll = Math.hypot(lx, ly, lz); lx /= ll; ly /= ll; lz /= ll;
+
+    const disp = t >= T_DISP, dLocal = t - T_DISP;
+    const conv = t >= T_DISP + DISP_LEN;
+    const ec = conv ? easeInOutCubic((t - T_DISP - DISP_LEN) / (T_CONV1 - T_DISP - DISP_LEN)) : 0;
+    const shrink = t > T_CONV1 ? easeInOutCubic((t - T_CONV1) / (T_SHRINK1 - T_CONV1)) : 0;
+    const clusterR = 0.22 * (1 - shrink);
+    const halfW = W / 2, halfH = H / 2;
+
+    for (let i = 0; i < N; i++) {
+      const x = px[i] * scale, y = py[i] * scale, z = pz[i] * scale;
+      let X = x * ca - y * sa;
+      const Yh = x * sa + y * ca;
+      let U = z * ce + Yh * se;
+      let D = Yh * ce - z * se;
+
+      const nX = nx[i] * ca - ny[i] * sa;
+      const nYh = nx[i] * sa + ny[i] * ca;
+      const nU = nz[i] * ce + nYh * se;
+      const nD = nYh * ce - nz[i] * se;
+
+      const diff = Math.abs(nX * lx + nU * ly + nD * lz);
+      const edge = pEdge[i], inner = pInner[i];
+      let b = 0.22 + 0.78 * diff;
+      b *= 0.62 + 0.38 * edge;                 // darker toward the base of each petal
+      b *= 0.40 + 0.60 * Math.sqrt(pFold[i]);  // dark creases between petals
+      b *= 1 - 0.30 * inner * inner;           // inner bud a bit darker
+      b += 0.30 * Math.pow(edge, 8) * diff;    // bright petal rims
+      b *= 1 - 0.12 * D;                       // depth cue
+      b = clamp01(1.15 * b);
+
+      let cr, cg, cb;
+      if (b < 0.6) {
+        const f = b / 0.6;
+        cr = 60 + 168 * f; cg = 6 + 72 * f; cb = 30 + 108 * f;
+      } else {
+        const f = (b - 0.6) / 0.4;
+        cr = 228 + 27 * f; cg = 78 + 94 * f; cb = 138 + 67 * f;
+      }
+
+      let particle = false, sparkle = false;
+
+      if (disp) {
+        const delay = (1 - (X + 1) / 2) * 1.35 + r1[i] * 0.5;
+        let q = conv ? 1 : clamp01((dLocal - delay) / 1.4);
+        const e = q * q;
+        const vx = 0.45 + r2[i] * 1.1, vu = 0.12 + (r3[i] - 0.5) * 0.9, vd = (r4[i] - 0.5) * 1.0;
+        const sw1 = Math.sin(q * 7 + r1[i] * 6.283) * 0.2 * q;
+        const sw2 = Math.cos(q * 5 + r2[i] * 6.283) * 0.2 * q;
+        let EX = X + vx * e * 1.6 + sw1;
+        let EU = U + vu * e * 1.6 + sw2;
+        let ED = D + vd * e * 1.6;
+
+        let gold = smooth((q - 0.15) / 0.85) * (0.35 + 0.65 * r3[i]);
+        let fade = 1 - 0.35 * q;
+
+        if (conv) {
+          const TX = CLUSTER_X + dx[i] * clusterR, TU = dy[i] * clusterR, TD = dz[i] * clusterR;
+          EX += (TX - EX) * ec; EU += (TU - EU) * ec; ED += (TD - ED) * ec;
+          gold += (1 - gold) * ec;
+          fade += (1 - fade) * ec;
+        }
+
+        X = EX; U = EU; D = ED;
+        if (q > 0.02) {
+          particle = true;
+          const tw = 0.55 + 0.45 * Math.sin(t * 13 + r4[i] * 40);
+          const gb = (0.55 + 0.45 * r2[i]) * (conv ? 0.75 + 0.25 * tw : 1);
+          const gr = 255 * gb, gg = (175 + 70 * r1[i]) * gb, gbl = (40 + 90 * r4[i]) * gb;
+          cr = (cr + (gr - cr) * gold) * fade;
+          cg = (cg + (gg - cg) * gold) * fade;
+          cb = (cb + (gbl - cb) * gold) * fade;
+          sparkle = tw > 0.97 && gold > 0.5;
+        }
+      }
+
+      const den = F + D;
+      if (den < 0.6) continue;
+      const persp = F / den;
+      const sx = Math.round(halfW + X * kx * persp);
+      const sy = Math.round(halfH - U * ky * persp);
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+
+      let ch = sparkle ? STAR : textChar(sx, sy);
+      if (particle && ch === SPACE) ch = DOT;
+      plot(sx, sy, D, rgb(cr, cg, cb), ch);
+    }
+
+    outline();
+  }
+
+  // darken cells just behind a nearer petal edge so petals stand out
+  function outline() {
+    tmp.set(cbuf);
+    const gap = 0.15;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const idx = y * W + x;
+        if (tmp[idx] < 0) continue;
+        const d = zbuf[idx] - gap;
+        const behind =
+          (x > 0 && tmp[idx - 1] >= 0 && zbuf[idx - 1] < d) ||
+          (x < W - 1 && tmp[idx + 1] >= 0 && zbuf[idx + 1] < d) ||
+          (y > 0 && tmp[idx - W] >= 0 && zbuf[idx - W] < d) ||
+          (y < H - 1 && tmp[idx + W] >= 0 && zbuf[idx + W] < d);
+        if (!behind) continue;
+        const c = tmp[idx];
+        cbuf[idx] = ((((c >> 16) & 255) * 2 / 5) << 16) | ((((c >> 8) & 255) * 2 / 5) << 8) | (((c & 255) * 2 / 5) | 0);
+      }
+    }
+  }
+
+  // ---------- paint the buffers onto the canvas ----------
+  const styleCache = new Map();
+  const styleFor = c => {
+    let s = styleCache.get(c);
+    if (!s) { s = "#" + c.toString(16).padStart(6, "0"); styleCache.set(c, s); }
+    return s;
+  };
+  const charCache = new Map();
+  const charFor = code => {
+    let s = charCache.get(code);
+    if (!s) { s = String.fromCodePoint(code); charCache.set(code, s); }
+    return s;
+  };
+
+  function paint() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.font = `${fontPx}px ${FONT}`;
+    ctx.textBaseline = "top";
+    // center the grid in the window
+    const ox = (innerWidth - W * cw) / 2, oy = (innerHeight - H * lh) / 2;
+    let last = -2;
+    for (let y = 0; y < H; y++) {
+      const row = y * W, ty = oy + y * lh;
+      for (let x = 0; x < W; x++) {
+        const c = cbuf[row + x];
+        if (c < 0) continue;
+        const q = c & 0xFCFCFC;
+        if (q !== last) { ctx.fillStyle = styleFor(q); last = q; }
+        ctx.fillText(charFor(chbuf[row + x]), ox + x * cw, ty);
+      }
+    }
+    // soft glow: add a blurred copy of the frame on top
+    if (GLOW) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 0.55;
+      ctx.filter = `blur(${Math.round(4 * dpr)}px)`;
+      ctx.drawImage(canvas, 0, 0);
+      ctx.filter = "none";
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+  }
+  const GLOW = "filter" in ctx;
+
+  // ---------- main loop ----------
+  let animT = 0, lastNow = performance.now(), paused = false;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - lastNow) / 1000);
+    lastNow = now;
+    if (!paused) animT += dt * SPEED;
+    renderFrame(animT % LOOP);
+    paint();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  const toggle = () => { paused = !paused; };
+  canvas.addEventListener("click", toggle);
+  addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); toggle(); } });
+
+  const hint = document.getElementById("hint");
+  setTimeout(() => { hint.style.opacity = "0"; }, 5000);
+})();
+</script>
+</body>
+</html>
