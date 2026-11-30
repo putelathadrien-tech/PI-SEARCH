@@ -127,7 +127,7 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     const vw = innerWidth, vh = innerHeight;
     fontPx = Math.max(6, Math.min(12, Math.min(vw / 150, vh / 55)));
-    ctx.font = `${fontPx}px ${FONT}`;
+    ctx.font = `bold ${fontPx}px ${FONT}`;
     cw = ctx.measureText("M").width;
     lh = fontPx * 1.15;
     aspect = lh / cw;
@@ -163,7 +163,7 @@
   function drawDot(cx, cy, kx, ky, bright, gold, t) {
     const pulse = 0.75 + 0.25 * Math.sin(t * 9);
     const b = clamp01(bright) * pulse;
-    const col = rgb(255 * b, (150 + 90 * gold) * b, (200 - 140 * gold) * b);
+    const col = rgb(255 * b, (90 + 130 * gold) * b, (190 - 170 * gold) * b);
     plot(Math.round(W / 2 + cx * kx), Math.round(H / 2 - cy * ky), 0, col, b > 0.6 ? STAR : DOT);
   }
 
@@ -213,9 +213,9 @@
 
       const diff = Math.abs(nX * lx + nU * ly + nD * lz);
       const edge = pEdge[i], inner = pInner[i];
-      let b = 0.22 + 0.78 * diff;
+      let b = 0.32 + 0.68 * diff;
       b *= 0.62 + 0.38 * edge;                 // darker toward the base of each petal
-      b *= 0.40 + 0.60 * Math.sqrt(pFold[i]);  // dark creases between petals
+      b *= 0.50 + 0.50 * Math.sqrt(pFold[i]);  // dark creases between petals
       b *= 1 - 0.30 * inner * inner;           // inner bud a bit darker
       b += 0.30 * Math.pow(edge, 8) * diff;    // bright petal rims
       b *= 1 - 0.12 * D;                       // depth cue
@@ -224,10 +224,10 @@
       let cr, cg, cb;
       if (b < 0.6) {
         const f = b / 0.6;
-        cr = 60 + 168 * f; cg = 6 + 72 * f; cb = 30 + 108 * f;
+        cr = 120 + 135 * f; cg = 0 + 30 * f; cb = 55 + 95 * f;
       } else {
         const f = (b - 0.6) / 0.4;
-        cr = 228 + 27 * f; cg = 78 + 94 * f; cb = 138 + 67 * f;
+        cr = 255; cg = 30 + 120 * f; cb = 150 + 60 * f;
       }
 
       let particle = false, sparkle = false;
@@ -244,7 +244,7 @@
         let ED = D + vd * e * 1.6;
 
         let gold = smooth((q - 0.15) / 0.85) * (0.35 + 0.65 * r3[i]);
-        let fade = 1 - 0.35 * q;
+        let fade = 1 - 0.2 * q;
 
         if (conv) {
           const TX = CLUSTER_X + dx[i] * clusterR, TU = dy[i] * clusterR, TD = dz[i] * clusterR;
@@ -258,7 +258,7 @@
           particle = true;
           const tw = 0.55 + 0.45 * Math.sin(t * 13 + r4[i] * 40);
           const gb = (0.55 + 0.45 * r2[i]) * (conv ? 0.75 + 0.25 * tw : 1);
-          const gr = 255 * gb, gg = (175 + 70 * r1[i]) * gb, gbl = (40 + 90 * r4[i]) * gb;
+          const gr = 255 * gb, gg = (185 + 60 * r1[i]) * gb, gbl = (10 + 50 * r4[i]) * gb;
           cr = (cr + (gr - cr) * gold) * fade;
           cg = (cg + (gg - cg) * gold) * fade;
           cb = (cb + (gbl - cb) * gold) * fade;
@@ -297,7 +297,7 @@
           (y < H - 1 && tmp[idx + W] >= 0 && zbuf[idx + W] < d);
         if (!behind) continue;
         const c = tmp[idx];
-        cbuf[idx] = ((((c >> 16) & 255) * 2 / 5) << 16) | ((((c >> 8) & 255) * 2 / 5) << 8) | (((c & 255) * 2 / 5) | 0);
+        cbuf[idx] = ((((c >> 16) & 255) * 11 / 20) << 16) | ((((c >> 8) & 255) * 2 / 5) << 8) | (((c & 255) * 1 / 2) | 0);
       }
     }
   }
@@ -320,7 +320,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.font = `${fontPx}px ${FONT}`;
+    ctx.font = `bold ${fontPx}px ${FONT}`;
     ctx.textBaseline = "top";
     // center the grid in the window
     const ox = (innerWidth - W * cw) / 2, oy = (innerHeight - H * lh) / 2;
@@ -339,7 +339,7 @@
     if (GLOW) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.8;
       ctx.filter = `blur(${Math.round(4 * dpr)}px)`;
       ctx.drawImage(canvas, 0, 0);
       ctx.filter = "none";
