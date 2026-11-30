@@ -217,7 +217,7 @@ public static class Bloom3D
     {
         double pulse = 0.75 + 0.25 * Math.Sin(t * 9);
         double b = Clamp01(bright) * pulse;
-        int col = Rgb((255) * b, (150 + 90 * gold) * b, (200 - 140 * gold) * b);
+        int col = Rgb(255 * b, (90 + 130 * gold) * b, (190 - 170 * gold) * b);
         int sx = (int)Math.Round(W / 2.0 + cx * kx);
         int sy = (int)Math.Round(H / 2.0 - cy * ky);
         Plot(sx, sy, 0, col, b > 0.6 ? '*' : '.');
@@ -283,9 +283,9 @@ public static class Bloom3D
             // lighting (petals are two-sided)
             double diff = Math.Abs(nX * lx + nU * ly + nD * lz);
             double edge = pEdge[i], inner = pInner[i];
-            double b = 0.22 + 0.78 * diff;
+            double b = 0.32 + 0.68 * diff;
             b *= 0.62 + 0.38 * edge;                 // darker toward the base of each petal
-            b *= 0.40 + 0.60 * Math.Sqrt(pFold[i]);  // dark creases between petals
+            b *= 0.50 + 0.50 * Math.Sqrt(pFold[i]);  // dark creases between petals
             b *= 1.0 - 0.30 * Math.Pow(inner, 2);    // inner bud is a bit darker
             b += 0.30 * Math.Pow(edge, 8) * diff;    // bright petal rims
             b *= 1.0 - 0.12 * D;                     // depth cue
@@ -296,12 +296,12 @@ public static class Bloom3D
             if (b < 0.6)
             {
                 double f = b / 0.6;
-                cr = 60 + (228 - 60) * f; cg = 6 + (78 - 6) * f; cb = 30 + (138 - 30) * f;
+                cr = 120 + 135 * f; cg = 0 + 30 * f; cb = 55 + 95 * f;
             }
             else
             {
                 double f = (b - 0.6) / 0.4;
-                cr = 228 + (255 - 228) * f; cg = 78 + (172 - 78) * f; cb = 138 + (205 - 138) * f;
+                cr = 255; cg = 30 + 120 * f; cb = 150 + 60 * f;
             }
 
             bool particle = false;
@@ -323,7 +323,7 @@ public static class Bloom3D
                 double ED = D + vd * e * 1.6;
 
                 double gold = Smooth((q - 0.15) / 0.85) * (0.35 + 0.65 * r3[i]);
-                double fade = 1 - 0.35 * q;
+                double fade = 1 - 0.2 * q;
 
                 if (conv)
                 {
@@ -344,7 +344,7 @@ public static class Bloom3D
                     particle = true;
                     double tw = 0.55 + 0.45 * Math.Sin(t * 13 + r4[i] * 40);
                     double gb = (0.55 + 0.45 * r2[i]) * (conv ? 0.75 + 0.25 * tw : 1);
-                    double gr = 255 * gb, gg = (175 + 70 * r1[i]) * gb, gbl = (40 + 90 * r4[i]) * gb;
+                    double gr = 255 * gb, gg = (185 + 60 * r1[i]) * gb, gbl = (10 + 50 * r4[i]) * gb;
                     cr = (cr + (gr - cr) * gold) * fade;
                     cg = (cg + (gg - cg) * gold) * fade;
                     cb = (cb + (gbl - cb) * gold) * fade;
@@ -388,7 +388,7 @@ public static class Bloom3D
                     (y < H - 1 && tmp[idx + W] >= 0 && zbuf[idx + W] < d);
                 if (!behind) continue;
                 int c = tmp[idx];
-                int r = ((c >> 16) & 255) * 2 / 5, g = ((c >> 8) & 255) * 2 / 5, b = (c & 255) * 2 / 5;
+                int r = ((c >> 16) & 255) * 11 / 20, g = ((c >> 8) & 255) * 2 / 5, b = (c & 255) / 2;
                 cbuf[idx] = (r << 16) | (g << 8) | b;
             }
         }
