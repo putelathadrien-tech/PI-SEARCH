@@ -31,7 +31,7 @@ using System.Threading;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-public static class Creation
+public static class CreationV2
 {
     [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
     [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
@@ -411,7 +411,7 @@ public static class Creation
 }
 '@
 
-if (-not ("Creation" -as [type])) {
+if (-not ("CreationV2" -as [type])) {
     Add-Type -TypeDefinition $source -Language CSharp
 }
 
@@ -424,12 +424,12 @@ function Expand-Hand([string]$b64) {
     $z.Dispose()
     return ,$out.ToArray()
 }
-[Creation]::SetHands((Expand-Hand $LeftHand), 176, 140, (Expand-Hand $RightHand), 184, 140)
+[CreationV2]::SetHands((Expand-Hand $LeftHand), 176, 140, (Expand-Hand $RightHand), 184, 140)
 
 $oldEncoding = [Console]::OutputEncoding
 try {
     try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
-    [Creation]::Run($Speed, [bool]$Once, $Fps)
+    [CreationV2]::Run($Speed, [bool]$Once, $Fps)
 }
 finally {
     try { [Console]::OutputEncoding = $oldEncoding } catch { }
